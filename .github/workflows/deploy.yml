@@ -1,0 +1,44 @@
+name: collect-and-deploy
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 * * * *' # 毎時17分(混雑する0分を避ける)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - uses: actions/configure-pages@v6
+        id: pages
+      - run: npm run collect
+        env:
+          PREVIOUS_DATA_URL: ${{ steps.pages.outputs.base_url }}/data.json
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      - uses: actions/deploy-pages@v5
+        id: deploy

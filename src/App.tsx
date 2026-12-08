@@ -1,0 +1,134 @@
+import { useEffect, useState } from 'react';
+import { CATEGORIES, CATEGORY_LABELS, type Category, type NewsData, type NewsItem } from '../shared/types.ts';
+import { filterItems, japaneseSearchUrl, scriptPrompt, type Sort, type View } from './logic.ts';
+import { useStored } from './storage.ts';
+
+const VIEWS: [View, string][] = [
+  ['all', 'すべて'],
+  ['unconfirmed', '日本で未確認'],
+  ['covered', '日本でも報道'],
+  ['japan', '日本の記事'],
+  ['saved', '保存'],
+];
+const PAGE = 50;
+
+const timeFormat = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const formatTime = (iso: string) => timeFormat.format(new Date(iso));
+
+function Card({ item, saved, onToggle }: { item: NewsItem; saved: boolean; onToggle: () => void }) {
+  const [copy, setCopy] = useState<'idle' | 'done' | 'failed'>('idle');
+  const copyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(scriptPrompt(item));
+      setCopy('done');
+    } catch {
+      setCopy('failed');
+    }
+    setTimeout(() => setCopy('idle'), 2000);
+  };
+
+  return (
+    <li className="card">
+      <p className="meta">
+        <span>{item.source}</span>
+        <span>{formatTime(item.publishedAt)}</span>
+        {item.points !== undefined && <span>▲{item.points} 💬{item.comments}</span>}
+      </p>
+      <a className="title" href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
+      <p className="tags">
+        {item.region === 'global' && (
+          <span className={item.japanMatch ? 'badge covered' : 'badge unconfirmed'}>
+            {item.japanMatch ? '日本でも報道？' : '日本で未確認'}
+          </span>
+        )}
+        {item.categories.map((c) => <span className="badge" key={c}>{CATEGORY_LABELS[c]}</span>)}
+      </p>
+      {item.japanMatch && (
+        <p className="match">
+          似た記事: <a href={item.japanMatch.url} target="_blank" rel="noreferrer">{item.japanMatch.title}</a>（{item.japanMatch.source}）
+        </p>
+      )}
+      <div className="actions">
+        <button aria-pressed={saved} onClick={onToggle}>{saved ? '★ 保存済み' : '☆ 保存'}</button>
+        <button onClick={copyPrompt}>{copy === 'done' ? 'コピーしました' : copy === 'failed' ? 'コピーできません' : '台本プロンプト'}</button>
+        {item.region === 'global' && (
+          <a href={japaneseSearchUrl(item.title)} target="_blank" rel="noreferrer">日本語で検索</a>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function App() {
+  const [data, setData] = useState<NewsData | null>(null);
+  const [error, setError] = useState(false);
+  const [view, setView] = useState<View>('all');
+  const [limit, setLimit] = useState(PAGE);
+  const [categories, setCategories] = useStored<Category[]>('categories', []);
+  const [sort, setSort] = useStored<Sort>('sort', 'hot');
+  const [saved, setSaved] = useStored<NewsItem[]>('saved', []);
+
+  useEffect(() => {
+    const load = () =>
+      fetch('./data.json', { cache: 'no-cache' })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((d: NewsData) => { setData(d); setError(false); })
+        .catch(() => setError(true));
+    load();
+    // ホーム画面から開き直したときに読み直す
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
+  useEffect(() => setLimit(PAGE), [view, categories, sort]);
+
+  const savedIds = new Set(saved.map((s) => s.id));
+  const items = filterItems(view === 'saved' ? saved : data?.items ?? [], view, categories, sort);
+  const failed = data?.sources.filter((s) => !s.ok).map((s) => s.name) ?? [];
+
+  const toggleSaved = (item: NewsItem) =>
+    setSaved((list) => (list.some((s) => s.id === item.id) ? list.filter((s) => s.id !== item.id) : [item, ...list]));
+  const toggleCategory = (c: Category) =>
+    setCategories((list) => (list.includes(c) ? list.filter((x) => x !== c) : [...list, c]));
+
+  return (
+    <main>
+      <header>
+        <h1>News Radar</h1>
+        <p className="meta">{data ? `最終更新 ${formatTime(data.generatedAt)}` : error ? '' : '読み込み中…'}</p>
+      </header>
+
+      <nav className="row" aria-label="表示">
+        {VIEWS.map(([v, label]) => (
+          <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>
+            {label}{v === 'saved' ? ` ${saved.length}` : ''}
+          </button>
+        ))}
+      </nav>
+      <div className="row" role="group" aria-label="分野">
+        {CATEGORIES.map((c) => (
+          <button key={c} className="chip" aria-pressed={categories.includes(c)} onClick={() => toggleCategory(c)}>
+            {CATEGORY_LABELS[c]}
+          </button>
+        ))}
+      </div>
+      <div className="row">
+        <button aria-pressed={sort === 'hot'} onClick={() => setSort('hot')}>話題順</button>
+        <button aria-pressed={sort === 'new'} onClick={() => setSort('new')}>新着順</button>
+      </div>
+
+      {error && <p className="notice">ニュースを読み込めませんでした。通信を確認して開き直してください。</p>}
+      {failed.length > 0 && <p className="notice">今回取得できなかった情報源: {failed.join('、')}</p>}
+      {view === 'unconfirmed' && <p className="notice">「未確認」は見出しの照合による推定です。投稿前に日本語で検索してください。</p>}
+
+      <ul>
+        {items.slice(0, limit).map((i) => (
+          <Card key={i.id} item={i} saved={savedIds.has(i.id)} onToggle={() => toggleSaved(i)} />
+        ))}
+      </ul>
+      {(data || view === 'saved') && !items.length && <p className="notice">該当するニュースはありません。</p>}
+      {items.length > limit && <button className="more" onClick={() => setLimit(limit + PAGE)}>もっと見る</button>}
+    </main>
+  );
+}

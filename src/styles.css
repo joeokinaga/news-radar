@@ -1,0 +1,21 @@
+:root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --text:#17191c; --sub:#626a75; --line:#dde1e6; --accent:#1f5fd0; --new:#0f7a4a; }
+@media (prefers-color-scheme: dark) { :root { --bg:#111316; --card:#1b1e23; --text:#eceef1; --sub:#9aa3ae; --line:#2e333b; --accent:#7aa7ff; --new:#4fd39a; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif; line-height:1.5; }
+main { max-width:720px; margin:0 auto; padding:max(12px,env(safe-area-inset-top)) 12px 48px; }
+h1 { font-size:1.3rem; margin:0; }
+header { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:8px; }
+a { color:var(--accent); }
+ul { list-style:none; padding:0; margin:0; }
+.row { display:flex; gap:6px; overflow-x:auto; padding:4px 0; }
+button { font:inherit; font-size:.85rem; white-space:nowrap; min-height:36px; padding:4px 12px; border:1px solid var(--line); border-radius:999px; background:var(--card); color:var(--text); cursor:pointer; }
+button[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:var(--bg); }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; overflow-wrap:anywhere; }
+.meta { display:flex; flex-wrap:wrap; gap:10px; margin:0; color:var(--sub); font-size:.75rem; }
+.title { display:block; margin:4px 0 8px; color:var(--text); font-weight:600; text-decoration:none; }
+.tags { display:flex; flex-wrap:wrap; gap:4px; margin:0 0 8px; }
+.badge { font-size:.7rem; padding:1px 8px; border:1px solid var(--line); border-radius:999px; color:var(--sub); }
+.badge.unconfirmed { color:var(--new); border-color:var(--new); font-weight:600; }
+.match, .notice { font-size:.8rem; color:var(--sub); margin:8px 0; }
+.actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.85rem; }
+.more { display:block; margin:16px auto 0; }
