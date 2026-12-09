@@ -36,6 +36,17 @@ export interface SummaryText {
   whyItMatters: string;
 }
 
+/** AIによる判定(0: なし 〜 3: 非常に大きい)。2以上をグループに入れる */
+export type SignalScore = 0 | 1 | 2 | 3;
+export const SIGNAL_THRESHOLD = 2;
+
+export interface SummarySignals {
+  /** AIのモデル・ツール・APIを使って仕事や開発をする人への影響 */
+  aiImpact: { score: SignalScore; reason: string };
+  /** 短い解説動画のネタとしての価値。hook は冒頭の一言の案 */
+  video: { score: SignalScore; reason: string; hook: string };
+}
+
 /** 要約しなかった理由。本文を取れない記事は、見出しから推測して要約しない */
 export type SummarySkipReason = 'robots' | 'fetch' | 'not_article' | 'too_short' | 'invalid';
 
@@ -58,7 +69,7 @@ export type ArticleSummary =
       ja: SummaryText;
       /** 海外の記事のみ */
       en?: SummaryText;
-    }
+    } & Partial<SummarySignals> // 判定を追加する前に作った要約には付かない
   | { status: 'none'; reason: SummarySkipReason; checkedAt: string };
 
 export interface SourceStatus {

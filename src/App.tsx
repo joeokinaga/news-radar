@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import {
-  CATEGORIES, CATEGORY_LABELS, SKIP_REASON_LABELS, type ArticleSummary, type Category, type NewsData, type NewsItem, type SummaryText,
+  CATEGORIES, CATEGORY_LABELS, SIGNAL_THRESHOLD, SKIP_REASON_LABELS, type ArticleSummary, type Category, type NewsData, type NewsItem, type SummaryText,
 } from '../shared/types.ts';
-import { filterItems, japaneseSearchUrl, scriptPrompt, type Sort, type View } from './logic.ts';
+import { filterItems, japaneseSearchUrl, scriptPrompt, signalScore, type Sort, type View } from './logic.ts';
 import { useStored } from './storage.ts';
 
 const VIEWS: [View, string][] = [
   ['all', 'すべて'],
+  ['ai_impact', 'AI利用者への影響'],
+  ['video', '動画ネタ'],
   ['unconfirmed', '日本で未確認'],
   ['covered', '日本でも報道'],
   ['japan', '日本の記事'],
@@ -36,6 +38,12 @@ function Summary({ item, summary }: { item: NewsItem; summary: ArticleSummary })
         <span className="conclusion">{summary.ja.conclusion}</span>
       </summary>
       <SummaryBody text={summary.ja} />
+      {summary.aiImpact && summary.aiImpact.score >= SIGNAL_THRESHOLD && (
+        <p><b>AI利用者への影響:</b> {summary.aiImpact.reason}</p>
+      )}
+      {summary.video && summary.video.score >= SIGNAL_THRESHOLD && (
+        <p><b>動画ネタ:</b> {summary.video.reason}<br /><b>冒頭の一言（案）:</b> {summary.video.hook}</p>
+      )}
       {summary.en && (
         <details className="summary-en" lang="en">
           <summary>English summary</summary>
@@ -78,6 +86,8 @@ function Card({ item, saved, onToggle }: { item: NewsItem; saved: boolean; onTog
             {item.japanMatch ? '日本でも報道？' : '日本で未確認'}
           </span>
         )}
+        {signalScore(item, 'aiImpact') >= SIGNAL_THRESHOLD && <span className="badge signal">AI利用者に影響</span>}
+        {signalScore(item, 'video') >= SIGNAL_THRESHOLD && <span className="badge signal">動画ネタ</span>}
         {item.categories.map((c) => <span className="badge" key={c}>{CATEGORY_LABELS[c]}</span>)}
       </p>
       {item.japanMatch && (
@@ -157,6 +167,9 @@ export function App() {
 
       {error && <p className="notice">ニュースを読み込めませんでした。通信を確認して開き直してください。</p>}
       {failed.length > 0 && <p className="notice">今回取得できなかった情報源: {failed.join('、')}</p>}
+      {(view === 'ai_impact' || view === 'video') && (
+        <p className="notice">AIによる判定です（誤りの可能性あり）。AI要約が付いた記事だけが対象です。</p>
+      )}
       {view === 'unconfirmed' && <p className="notice">「未確認」は見出しの照合による推定です。投稿前に日本語で検索してください。</p>}
 
       <ul>

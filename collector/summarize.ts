@@ -1,6 +1,6 @@
 // AI要約(Gemini API)。キーがない・上限に当たった・エラーのときは要約を省くだけで、収集は止めない。
 import { Ajv } from 'ajv';
-import type { ArticleSummary, NewsData, NewsItem, SummaryText } from '../shared/types.ts';
+import type { ArticleSummary, NewsData, NewsItem, SummarySignals, SummaryText } from '../shared/types.ts';
 import { fetchArticle, robotsChecker, type ArticleResult } from './article.ts';
 
 export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
@@ -34,6 +34,16 @@ export const SYSTEM_PROMPT = `あなたはITニュースの要約者です。日
 - whyItMatters: 記事の内容から言える範囲で、それが読者にとってなぜ大事かを1文で。記事より強く言い切らない。
 - 意見・提言・主張は「誰が言っているか」(企業、調査会社、筆者など)を明示し、事実として書かない。
 - 数字には、記事にある時点や条件(「11月末時点」「前年比」など)を省かずに添える。
+- aiImpact: AIのモデル・ツール・APIを使って仕事や開発をする人(コーディングエージェントやチャットAIの利用者を含む)にとっての影響の大きさを判定する。
+  score は 0=関係ない、1=少し関係する、2=使っているAIモデルやAIツールの使い方・選び方・コストが変わる、3=多くの利用者が対応や判断を迫られる。
+  観点の例: AIモデルやAIツールの新機能・変更・提供終了、料金や利用規約、AIのAPI、AIを使った開発の進め方、AIツールの脆弱性や障害。
+  AIを使わない一般のソフトウェア開発、AIが話題に出てくるだけの記事、プライバシーや規制の一般論、半導体や株価などの市況は 1 以下にする。
+  reason は「誰に、どう影響するか」を日本語で1文。記事から言える範囲で。
+- video: 日本語の60秒ショート動画のネタとしての価値を判定する。
+  score は 0=向かない 〜 3=とても向いている。観点: 意外性があり最初の1秒でつかめるか、1つの話題として60秒で説明できるか、
+  エンジニアやAI利用者に関係があるか、記事に具体的な事実や数字があるか。
+  reason はその判定の理由を日本語で1文。hook は動画の冒頭で使う一言の案を日本語で30字以内。
+  hook も記事の事実だけを使い、誇張・煽り・記事にない断定や感情表現(「パンクした」など)をしない。
 - 本文が記事ではない(エラー、ログインや購読の要求、一覧ページ、ほぼ空など)か、要約できるだけの情報がない場合は isArticle を false にし、他の項目は空にする。
 - 指定された JSON の形だけを出力する。`;
 
@@ -47,9 +57,23 @@ const textSchema = (lang: string) => ({
   required: ['conclusion', 'points', 'whyItMatters'],
 });
 
+const score = { type: 'integer', minimum: 0, maximum: 3 };
+const signalSchema = {
+  aiImpact: { type: 'object', properties: { score, reason: { type: 'string' } }, required: ['score', 'reason'] },
+  video: {
+    type: 'object',
+    properties: { score, reason: { type: 'string' }, hook: { type: 'string', description: '日本語で30字以内' } },
+    required: ['score', 'reason', 'hook'],
+  },
+};
+
 export function responseSchema(region: NewsItem['region']) {
   return region === 'japan'
-    ? { type: 'object', properties: { isArticle: { type: 'boolean' }, ja: textSchema('日本語') }, required: ['isArticle', 'ja'] }
+    ? {
+        type: 'object',
+        properties: { isArticle: { type: 'boolean' }, ja: textSchema('日本語'), ...signalSchema },
+        required: ['isArticle', 'ja', 'aiImpact', 'video'],
+      }
     : {
         type: 'object',
         properties: {
@@ -57,8 +81,9 @@ export function responseSchema(region: NewsItem['region']) {
           titleJa: { type: 'string', description: '記事の見出しの自然な日本語訳' },
           ja: textSchema('日本語'),
           en: textSchema('English'),
+          ...signalSchema,
         },
-        required: ['isArticle', 'titleJa', 'ja', 'en'],
+        required: ['isArticle', 'titleJa', 'ja', 'en', 'aiImpact', 'video'],
       };
 }
 
@@ -84,15 +109,26 @@ const strictText = (max: number) => ({
     whyItMatters: { type: 'string', minLength: 5, maxLength: max, pattern: '^[^\\n]+$' },
   },
 });
-const validateJa = ajv.compile({ type: 'object', required: ['isArticle', 'ja'], properties: { isArticle: { type: 'boolean' }, ja: strictText(150) } });
+const line = (min: number, max: number) => ({ type: 'string', minLength: min, maxLength: max, pattern: '^[^\\n]+$' });
+const strictScore = { type: 'integer', minimum: 0, maximum: 3 };
+const strictSignals = {
+  aiImpact: { type: 'object', required: ['score', 'reason'], properties: { score: strictScore, reason: line(5, 150) } },
+  video: { type: 'object', required: ['score', 'reason', 'hook'], properties: { score: strictScore, reason: line(5, 150), hook: line(2, 60) } }, // 30字以内と頼んでも少し超えることがある
+};
+const validateJa = ajv.compile({
+  type: 'object',
+  required: ['isArticle', 'ja', 'aiImpact', 'video'],
+  properties: { isArticle: { type: 'boolean' }, ja: strictText(150), ...strictSignals },
+});
 const validateGlobal = ajv.compile({
   type: 'object',
-  required: ['isArticle', 'titleJa', 'ja', 'en'],
+  required: ['isArticle', 'titleJa', 'ja', 'en', 'aiImpact', 'video'],
   properties: {
     isArticle: { type: 'boolean' },
-    titleJa: { type: 'string', minLength: 2, maxLength: 120, pattern: '^[^\\n]+$' },
+    titleJa: line(2, 120),
     ja: strictText(150),
     en: strictText(300),
+    ...strictSignals,
   },
 });
 
@@ -101,12 +137,15 @@ const normalize = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/
 /**
  * 要約が原文から長い文字列をそのまま写していれば、その部分を返す。
  * 日付や件数は正確に書き写すべきものなので、数字で区切った部分ごとに調べる
- * (例:「2013年9月から2014年12月にかけて」を写しとみなさない)
+ * (例:「2013年9月から2014年12月にかけて」を写しとみなさない)。
+ * 日本語では英字の固有名詞も区切る(例:「App Store、Apple Music、iTunes」)
  */
-export function copiedSpan(texts: string[], source: string, span: number): string | null {
+export function copiedSpan(texts: string[], source: string, span: number, splitLatin = false): string | null {
   const src = normalize(source);
+  // 日本語の文では英字の固有名詞(製品名の並びなど)も区切りにする
+  const separator = splitLatin ? /[0-9a-z]+(?:[.,'&+-][0-9a-z]+)*/ : /[0-9]+(?:[.,][0-9]+)*/;
   for (const t of texts) {
-    for (const part of normalize(t).split(/[0-9]+(?:[.,][0-9]+)*/)) {
+    for (const part of normalize(t).split(separator)) {
       for (let i = 0; i + span <= part.length; i++) {
         const piece = part.slice(i, i + span);
         if (src.includes(piece)) return piece;
@@ -124,7 +163,7 @@ const trimText = (s: SummaryText): SummaryText => ({
 });
 
 export type Parsed =
-  | { ok: true; titleJa?: string; ja: SummaryText; en?: SummaryText }
+  | ({ ok: true; titleJa?: string; ja: SummaryText; en?: SummaryText } & SummarySignals)
   | { ok: false; reason: 'not_article' | 'invalid'; detail: string };
 
 export function parseOutput(raw: string, region: NewsItem['region'], source: string): Parsed {
@@ -143,10 +182,18 @@ export function parseOutput(raw: string, region: NewsItem['region'], source: str
 
   const ja = trimText(json.ja);
   const en = region === 'global' ? trimText(json.en) : undefined;
-  // 原文と同じ言語の要約だけ、写しを機械的に確かめる(日本語25字・英語は空白を除いて40字)
-  const copied = region === 'japan' ? copiedSpan(flatten(ja), source, 25) : copiedSpan(flatten(en!), source, 40);
+  const signals: SummarySignals = {
+    aiImpact: { score: json.aiImpact.score, reason: json.aiImpact.reason.trim() },
+    video: { score: json.video.score, reason: json.video.reason.trim(), hook: json.video.hook.trim() },
+  };
+  const signalTexts = [signals.aiImpact.reason, signals.video.reason, signals.video.hook];
+  // 原文と同じ言語の文章だけ、写しを機械的に確かめる(日本語25字・英語は空白を除いて40字)
+  const copied =
+    region === 'japan' ? copiedSpan([...flatten(ja), ...signalTexts], source, 25, true) : copiedSpan(flatten(en!), source, 40);
   if (copied) return { ok: false, reason: 'invalid', detail: 'copied from source' };
-  return region === 'japan' ? { ok: true, ja } : { ok: true, titleJa: String(json.titleJa).trim(), ja, en };
+  return region === 'japan'
+    ? { ok: true, ja, ...signals }
+    : { ok: true, titleJa: String(json.titleJa).trim(), ja, en, ...signals };
 }
 
 // ---- Gemini API ------------------------------------------------------------

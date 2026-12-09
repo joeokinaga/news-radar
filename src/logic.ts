@@ -1,28 +1,43 @@
-import type { Category, NewsItem } from '../shared/types.ts';
+import { SIGNAL_THRESHOLD, type Category, type NewsItem } from '../shared/types.ts';
 import { tokens } from '../collector/coverage.ts';
 
-export type View = 'all' | 'unconfirmed' | 'covered' | 'japan' | 'saved';
+export type View = 'all' | 'ai_impact' | 'video' | 'unconfirmed' | 'covered' | 'japan' | 'saved';
 export type Sort = 'hot' | 'new';
 
+/** AIの判定の点数(要約がない・判定前の要約なら -1) */
+export function signalScore(i: NewsItem, kind: 'aiImpact' | 'video'): number {
+  return i.summary?.status === 'ok' ? (i.summary[kind]?.score ?? -1) : -1;
+}
+
+const SIGNAL_VIEWS = { ai_impact: 'aiImpact', video: 'video' } as const;
+
 export function filterItems(items: NewsItem[], view: View, categories: Category[], sort: Sort): NewsItem[] {
+  const signal = view === 'ai_impact' || view === 'video' ? SIGNAL_VIEWS[view] : null;
   return items
     .filter((i) => {
+      if (signal) return signalScore(i, signal) >= SIGNAL_THRESHOLD;
       if (view === 'unconfirmed') return i.region === 'global' && !i.japanMatch;
       if (view === 'covered') return i.region === 'global' && !!i.japanMatch;
       if (view === 'japan') return i.region === 'japan';
       return true;
     })
     .filter((i) => !categories.length || i.categories.some((c) => categories.includes(c)))
-    .sort((a, b) => (sort === 'hot' ? b.score - a.score : b.publishedAt.localeCompare(a.publishedAt)));
+    .sort((a, b) => {
+      // グループの中では判定の点数が高い順。同点なら選んだ並び順
+      const bySignal = signal ? signalScore(b, signal) - signalScore(a, signal) : 0;
+      if (bySignal) return bySignal;
+      return sort === 'hot' ? b.score - a.score : b.publishedAt.localeCompare(a.publishedAt);
+    });
 }
 
 export function scriptPrompt(i: NewsItem): string {
+  const hook = i.summary?.status === 'ok' ? i.summary.video?.hook : undefined;
   return `YouTubeショート（60秒以内・日本語）の台本を作ってください。
 
 ニュース: ${i.title}
 出典: ${i.source}
 URL: ${i.url}
-
+${hook ? `冒頭の一言の案（AIが作成。記事と照らして使うか判断する）: ${hook}\n` : ''}
 条件:
 - まずURLの記事を読み、書かれている事実だけを使う（読めない場合はそう伝える）
 - 1本で1ニュース。最初の1秒で続きが気になる一言

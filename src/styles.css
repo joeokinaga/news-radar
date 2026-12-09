@@ -15,6 +15,7 @@ button[aria-pressed="true"] { background:var(--accent); border-color:var(--accen
 .title { display:block; margin:4px 0 8px; color:var(--text); font-weight:600; text-decoration:none; }
 .tags { display:flex; flex-wrap:wrap; gap:4px; margin:0 0 8px; }
 .badge { font-size:.7rem; padding:1px 8px; border:1px solid var(--line); border-radius:999px; color:var(--sub); }
+.badge.signal { color:var(--accent); border-color:var(--accent); }
 .badge.unconfirmed { color:var(--new); border-color:var(--new); font-weight:600; }
 .match, .notice { font-size:.8rem; color:var(--sub); margin:8px 0; }
 .actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.85rem; }

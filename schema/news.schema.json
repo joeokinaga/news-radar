@@ -4,6 +4,7 @@
   "additionalProperties": false,
   "required": ["generatedAt", "sources", "items"],
   "definitions": {
+    "score": { "type": "integer", "minimum": 0, "maximum": 3 },
     "summaryText": {
       "type": "object",
       "additionalProperties": false,
@@ -26,7 +27,23 @@
             "generatedAt": { "type": "string", "format": "date-time" },
             "titleJa": { "type": "string", "minLength": 1, "maxLength": 200 },
             "ja": { "$ref": "#/definitions/summaryText" },
-            "en": { "$ref": "#/definitions/summaryText" }
+            "en": { "$ref": "#/definitions/summaryText" },
+            "aiImpact": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["score", "reason"],
+              "properties": { "score": { "$ref": "#/definitions/score" }, "reason": { "type": "string", "minLength": 1, "maxLength": 200 } }
+            },
+            "video": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["score", "reason", "hook"],
+              "properties": {
+                "score": { "$ref": "#/definitions/score" },
+                "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "hook": { "type": "string", "minLength": 1, "maxLength": 100 }
+              }
+            }
           }
         },
         {
