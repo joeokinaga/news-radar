@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { CATEGORIES, CATEGORY_LABELS, type Category, type NewsData, type NewsItem } from '../shared/types.ts';
+import {
+  CATEGORIES, CATEGORY_LABELS, SKIP_REASON_LABELS, type ArticleSummary, type Category, type NewsData, type NewsItem, type SummaryText,
+} from '../shared/types.ts';
 import { filterItems, japaneseSearchUrl, scriptPrompt, type Sort, type View } from './logic.ts';
 import { useStored } from './storage.ts';
 
@@ -15,6 +17,37 @@ const PAGE = 50;
 const timeFormat = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const formatTime = (iso: string) => timeFormat.format(new Date(iso));
 
+function SummaryBody({ text }: { text: SummaryText }) {
+  return (
+    <>
+      <ul className="points">{text.points.map((p, k) => <li key={k}>{p}</li>)}</ul>
+      <p><b>なぜ大事か:</b> {text.whyItMatters}</p>
+    </>
+  );
+}
+
+/** 一覧には結論だけを出し、タップで要点などを開く */
+function Summary({ item, summary }: { item: NewsItem; summary: ArticleSummary }) {
+  if (summary.status === 'none') return <p className="summary-none">要約なし（{SKIP_REASON_LABELS[summary.reason]}）</p>;
+  return (
+    <details className="summary">
+      <summary>
+        <span className="ai-label">AI要約（誤りの可能性あり）</span>
+        <span className="conclusion">{summary.ja.conclusion}</span>
+      </summary>
+      <SummaryBody text={summary.ja} />
+      {summary.en && (
+        <details className="summary-en" lang="en">
+          <summary>English summary</summary>
+          <p>{summary.en.conclusion}</p>
+          <SummaryBody text={summary.en} />
+        </details>
+      )}
+      <p><a href={item.url} target="_blank" rel="noreferrer">元記事を読む（{item.source}）</a></p>
+    </details>
+  );
+}
+
 function Card({ item, saved, onToggle }: { item: NewsItem; saved: boolean; onToggle: () => void }) {
   const [copy, setCopy] = useState<'idle' | 'done' | 'failed'>('idle');
   const copyPrompt = async () => {
@@ -27,6 +60,8 @@ function Card({ item, saved, onToggle }: { item: NewsItem; saved: boolean; onTog
     setTimeout(() => setCopy('idle'), 2000);
   };
 
+  const titleJa = item.summary?.status === 'ok' ? item.summary.titleJa : undefined;
+
   return (
     <li className="card">
       <p className="meta">
@@ -34,7 +69,9 @@ function Card({ item, saved, onToggle }: { item: NewsItem; saved: boolean; onTog
         <span>{formatTime(item.publishedAt)}</span>
         {item.points !== undefined && <span>▲{item.points} 💬{item.comments}</span>}
       </p>
-      <a className="title" href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
+      <a className="title" href={item.url} target="_blank" rel="noreferrer">{titleJa ?? item.title}</a>
+      {titleJa && <p className="original" lang="en">{item.title}</p>}
+      {item.summary && <Summary item={item} summary={item.summary} />}
       <p className="tags">
         {item.region === 'global' && (
           <span className={item.japanMatch ? 'badge covered' : 'badge unconfirmed'}>

@@ -5,6 +5,7 @@ import type { NewsData, NewsItem, SourceStatus } from '../shared/types.ts';
 import { buildItems, type Collected } from './build.ts';
 import { parseFeed, parseHackerNews } from './parse.ts';
 import { SOURCES, type Source } from './sources.ts';
+import { carryOver, summarize } from './summarize.ts';
 
 const addFormats = addFormatsModule as unknown as (ajv: Ajv) => void;
 const MAX_BYTES = 10_000_000;
@@ -27,14 +28,14 @@ async function fetchSource(s: Source, now: Date): Promise<Collected[]> {
   return entries.map((e) => ({ ...e, source: s.name, region: s.region }));
 }
 
-/** 公開中の data.json を読んで、7日分を引き継ぐ(DBの代わり) */
-async function loadPrevious(url: string | undefined): Promise<NewsItem[]> {
-  if (!url) return [];
+/** 公開中の data.json を読んで、7日分と要約を引き継ぐ(DBの代わり) */
+async function loadPrevious(url: string | undefined): Promise<Partial<NewsData>> {
+  if (!url) return {};
   try {
-    return (JSON.parse(await get(url)) as NewsData).items ?? [];
+    return JSON.parse(await get(url)) as NewsData;
   } catch (e) {
     console.warn(`previous data not loaded: ${(e as Error).message}`);
-    return [];
+    return {};
   }
 }
 
@@ -54,10 +55,27 @@ const sources: SourceStatus[] = results.map((r, i) => {
 // 全部失敗したら公開中のサイトを空で上書きしない
 if (!fresh.length) throw new Error('all sources failed');
 
+const previous = await loadPrevious(process.env.PREVIOUS_DATA_URL);
+const previousItems: NewsItem[] = previous.items ?? [];
+let items = carryOver(buildItems(fresh, previousItems, now), previousItems);
+let summaryUsage = previous.summaryUsage;
+try {
+  ({ items, usage: summaryUsage } = await summarize(items, {
+    apiKey: process.env.GEMINI_API_KEY || undefined,
+    model: process.env.GEMINI_MODEL || undefined,
+    now,
+    previousUsage: previous.summaryUsage,
+  }));
+} catch (e) {
+  // 要約で何が起きてもサイトの更新は続ける
+  console.warn(`summary skipped: ${(e as Error).message}`);
+}
+
 const data: NewsData = {
   generatedAt: now.toISOString(),
   sources,
-  items: buildItems(fresh, await loadPrevious(process.env.PREVIOUS_DATA_URL), now),
+  items,
+  ...(summaryUsage ? { summaryUsage } : {}),
 };
 
 const ajv = new Ajv();

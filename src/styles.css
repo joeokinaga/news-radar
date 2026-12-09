@@ -19,3 +19,16 @@ button[aria-pressed="true"] { background:var(--accent); border-color:var(--accen
 .match, .notice { font-size:.8rem; color:var(--sub); margin:8px 0; }
 .actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.85rem; }
 .more { display:block; margin:16px auto 0; }
+.original { margin:-6px 0 8px; color:var(--sub); font-size:.75rem; }
+.summary { margin:0 0 8px; font-size:.85rem; }
+.summary > summary { cursor:pointer; list-style:none; }
+.summary > summary::-webkit-details-marker { display:none; }
+.summary > summary::after { content:" ▼ 要点"; color:var(--accent); font-size:.75rem; }
+.summary[open] > summary::after { content:" ▲ 閉じる"; }
+.ai-label { display:block; color:var(--sub); font-size:.7rem; }
+.conclusion { font-weight:500; }
+.summary p { margin:6px 0; }
+.points { list-style:disc; padding-left:1.2em; margin:6px 0; }
+.summary-en { margin:6px 0; padding-left:8px; border-left:2px solid var(--line); }
+.summary-en > summary { cursor:pointer; color:var(--sub); font-size:.8rem; }
+.summary-none { margin:0 0 8px; color:var(--sub); font-size:.75rem; }
